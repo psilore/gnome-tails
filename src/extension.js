@@ -3,6 +3,7 @@
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
@@ -13,7 +14,7 @@ const POLL_SECONDS = 5;
 const MAX_RECENT = 10;
 const STATE_FILE = GLib.build_filenamev([
     GLib.get_user_data_dir(),
-    'gnome-netwatch',
+    'gnome-tails',
     'seen.json'
 ]);
 
@@ -23,6 +24,7 @@ export default class NetWatchExtension extends Extension {
         this._seen = this._loadSeen();
         this._recent = [];
         this._recentItems = [];
+        this._iconCache = new Map();
 
         this._indicator = new PanelMenu.Button(0.0, _('NetWatch'));
         const icon = new St.Icon({
@@ -42,11 +44,34 @@ export default class NetWatchExtension extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._indicator);
 
         this._poll();
+        this._seedRecent();
         this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
             if (!this._enabled) return GLib.SOURCE_REMOVE;
             this._poll();
             return GLib.SOURCE_CONTINUE;
         });
+    }
+
+    _seedRecent() {
+        if (!this._enabled || this._seen.size === 0) return;
+
+        try {
+            const [ok, stdout] = GLib.spawn_command_line_sync('ss -tunap --no-header');
+            if (!ok || !stdout) return;
+
+            const text = new TextDecoder().decode(stdout);
+            for (const line of text.trim().split('\n')) {
+                const conn = this._parseLine(line);
+                if (!conn || conn.state !== 'ESTAB') continue;
+                if (this._isLoopback(conn.peer)) continue;
+
+                const key = `${conn.process}:${conn.peer}`;
+                if (this._seen.has(key)) {
+                    this._recent.unshift(conn);
+                    if (this._recent.length > MAX_RECENT) this._recent.length = MAX_RECENT;
+                }
+            }
+        } catch (e) {}
     }
 
     _loadSeen() {
@@ -103,7 +128,7 @@ export default class NetWatchExtension extends Extension {
             peer: m[4],
             process: m[5] || '?',
             outbound,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            time: new Date().toISOString().substr(11, 8), // UTC military time HH:mm:ss
         };
     }
 
@@ -111,9 +136,46 @@ export default class NetWatchExtension extends Extension {
         return addr.startsWith('127.') || addr.startsWith('[::1]') || addr === '::1';
     }
 
+    _getAppIcon(processName) {
+        if (!processName || processName === '?') return 'application-x-executable';
+
+        if (this._iconCache.has(processName)) {
+            return this._iconCache.get(processName);
+        }
+
+        let icon = null;
+        const apps = Gio.AppInfo.get_all();
+        for (const app of apps) {
+            const appId = app.get_id() || '';
+            const name = app.get_name() || '';
+            const executable = app.get_executable() || '';
+
+            // Match by executable basename (e.g. "chrome" from "/usr/bin/chrome")
+            const exeBase = executable.split('/').pop();
+            if (exeBase.toLowerCase() === processName.toLowerCase()) {
+                icon = app.get_icon();
+                break;
+            }
+            // Match by app ID prefix (e.g. "google-chrome.desktop" contains "chrome")
+            if (appId.toLowerCase().includes(processName.toLowerCase())) {
+                icon = app.get_icon();
+                break;
+            }
+            // Match by app name (e.g. "Google Chrome" contains "chrome")
+            if (name.toLowerCase().includes(processName.toLowerCase())) {
+                icon = app.get_icon();
+                break;
+            }
+        }
+
+        if (!icon) icon = 'application-x-executable';
+        this._iconCache.set(processName, icon);
+        return icon;
+    }
+
     _notify(conn) {
         if (!this._enabled) return;
-        const title = `NetWatch: ${conn.process}`;
+        const title = `gnome-tails: ${conn.process}`;
         const body = `${conn.time} ${conn.process} ${conn.outbound ? '→' : '←'} ${conn.peer}`;
         try {
             if (Main.notify) Main.notify(title, body);
@@ -138,7 +200,25 @@ export default class NetWatchExtension extends Extension {
         }
 
         for (const conn of this._recent) {
-            const item = new PopupMenu.PopupMenuItem(this._connLabel(conn), { reactive: false });
+            const icon = this._getAppIcon(conn.process);
+            const item = new PopupMenu.PopupImageMenuItem(
+                this._connLabel(conn),
+                icon,
+                { reactive: true }
+            );
+            item._icon.style_class = 'system-status-icon';
+            item._icon.icon_size = 14;
+
+            // Click to copy the peer address (ip:port) to the clipboard via St.Clipboard (no external tools)
+            item.connect('activate', () => {
+                try {
+                    St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, conn.peer, -1);
+                    this._notify({ process: 'gnome-tails', time: '', outbound: false, peer: `Copied: ${conn.peer}` });
+                } catch (e) {
+                    this._notify({ process: 'gnome-tails', time: '', outbound: false, peer: `Error: ${e.message}` });
+                }
+            });
+
             this._indicator.menu.addMenuItem(item);
             this._recentItems.push(item);
         }

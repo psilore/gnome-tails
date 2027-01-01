@@ -1,5 +1,5 @@
 {
-  "name": "NetWatch",
+  "name": "gnome-tails",
   "description": "Notify on new outbound network connections (Little Snitch style, simpler)",
   "uuid": "netwatch@local",
   "shell-version": [
