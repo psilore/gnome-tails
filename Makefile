@@ -1,4 +1,4 @@
-UUID = tailscale-control@local
+UUID = netwatch@local
 EXT_DIR = $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 SRC_DIR = src
 

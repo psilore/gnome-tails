@@ -1,7 +1,7 @@
 {
-  "name": "Tailscale Control",
-  "description": "Quick drop-down status and toggle for Tailscale",
-  "uuid": "tailscale-control@local",
+  "name": "NetWatch",
+  "description": "Notify on new outbound network connections (Little Snitch style, simpler)",
+  "uuid": "netwatch@local",
   "shell-version": [
     "47",
     "48",

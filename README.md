@@ -1,6 +1,6 @@
-# GNOME Tails
+# GNOME NetWatch
 
-A lightweight GNOME Shell extension providing a panel dropdown menu to monitor, toggle, and authenticate Tailscale directly from the top bar.
+A lightweight GNOME Shell extension that polls for new outbound network connections and shows a desktop notification for each one — a dead-simple Little Snitch style monitor, right from the top bar.
 
 Tested and built for **GNOME Shell 47–49** on **Debian 13 (Trixie)**.
 
@@ -8,25 +8,21 @@ Tested and built for **GNOME Shell 47–49** on **Debian 13 (Trixie)**.
 
 ## Features
 
-<p align="center">
-  <img src="docs/images/screenshot.png" alt="GNOME Tails Screenshot" width="380">
-</p>
-
-- **Top Bar Indicator:** Displays Tailscale status using an SVG panel icon.
-- **Connection Toggle:** Quick switch to run `tailscale up` and `tailscale down`.
-- **IP & State Display:** Shows current backend state and Tailscale IPv4 address.
-- **Web Authentication Helper:** Automatically detects `NeedsLogin` state and provides a direct one-click browser sign-in button.
-- **Non-blocking Execution:** Uses asynchronous subprocesses (`Gio.Subprocess`) to keep the desktop shell fluid.
+- **Top Bar Indicator:** `network-transmit-receive` icon in the status area.
+- **Connection Monitoring:** Polls `ss -tunap` every 5s for new `ESTAB` connections.
+- **Desktop Notifications:** One notification per new connection (`NetWatch: <process>`).
+- **Live log dropdown:** Open the indicator to see a timestamped list of the last 10 connections, Little Snitch style. Each row starts with a directional icon:
+  - `➔  12:15:00  Firefox  →  1.1.1.1:443` — outbound (you connected to them).
+  - `➚  12:18:43  Mail  ←  203.0.113.7:51234` — inbound (they connected to you).
+- **Clear History:** Menu item to reset the seen set and history.
+- **Non-blocking Execution:** Uses asynchronous subprocesses (`Gio.Subprocess`) to keep the shell fluid.
+- **State persistence:** Seen connections are saved to `~/.local/share/gnome-netwatch/seen.json`.
 
 ---
 
 ## Prerequisites
 
-Allow your user account to execute Tailscale commands without entering root passwords:
-
-```bash
-sudo tailscale set --operator=$USER
-```
+None — `ss` and `notify-send` are expected to be on `PATH`. No root, no operators, no auth flows.
 
 ---
 
@@ -74,14 +70,13 @@ make install
 ## Project Structure
 
 ```text
-gnome-tails/
+gnome-netwatch/
 ├── Makefile
 ├── README.md
 ├── .gitignore
 └── src/
     ├── extension.js
-    ├── metadata.json
-    └── tailscale-symbolic.svg
+    └── metadata.json
 ```
 
 ---
@@ -91,5 +86,7 @@ gnome-tails/
 To monitor real-time extension output and catch errors:
 
 ```bash
-journalctl -f -o cat /usr/bin/gnome-shell | grep -E "Tailscale|tailscale-control"
+journalctl -f -o cat /usr/bin/gnome-shell | grep -i "netwatch"
 ```
+
+Seen-connection state lives at `~/.local/share/gnome-netwatch/seen.json`.
