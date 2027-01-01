@@ -4,6 +4,8 @@ A lightweight GNOME Shell extension that polls for new outbound network connecti
 
 Tested and built for **GNOME Shell 47–49** on **Debian 13 (Trixie)**.
 
+![gnome-tails top bar indicator and live log dropdown](docs/images/screenshot.png)
+
 ---
 
 ## Features
