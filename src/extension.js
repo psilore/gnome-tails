@@ -18,17 +18,6 @@ const STATE_FILE = GLib.build_filenamev([
     'seen.json'
 ]);
 
-// Mock connections for screenshots: real app names, bogus ip:ports (TEST-NET ranges).
-// Enable: touch ~/.cache/gnome-tails/mock, then disable/enable the extension.
-const MOCK_CONNS = [
-    { proto: 'tcp', state: 'ESTAB', local: '192.168.1.42:51234', peer: '192.0.2.10:443', process: 'firefox', outbound: true, time: '14:30:05' },
-    { proto: 'tcp', state: 'ESTAB', local: '192.168.1.42:49152', peer: '198.51.100.23:443', process: 'chrome', outbound: true, time: '14:31:12' },
-    { proto: 'tcp', state: 'ESTAB', local: '192.168.1.42:51235', peer: '203.0.113.47:993', process: 'thunderbird', outbound: false, time: '14:32:10' },
-    { proto: 'tcp', state: 'ESTAB', local: '192.168.1.42:49153', peer: '192.0.2.100:443', process: 'spotify', outbound: true, time: '14:33:02' },
-    { proto: 'tcp', state: 'ESTAB', local: '192.168.1.42:51236', peer: '198.51.100.8:5222', process: 'slack', outbound: true, time: '14:34:00' },
-    { proto: 'tcp', state: 'ESTAB', local: '192.168.1.42:49154', peer: '203.0.113.12:443', process: 'zoom', outbound: false, time: '14:35:07' },
-    { proto: 'tcp', state: 'ESTAB', local: '10.0.0.15:51237', peer: '192.0.2.55:22', process: 'ssh', outbound: true, time: '14:36:00' },
-];
 
 export default class NetWatchExtension extends Extension {
     enable() {
@@ -46,7 +35,14 @@ export default class NetWatchExtension extends Extension {
         });
         this._indicator.add_child(icon);
 
-        this._indicator.menu.addAction(_('Clear History'), () => this._clearHistory());
+        const clearItem = new PopupMenu.PopupImageMenuItem(_('Clear History'), 'user-trash-symbolic', {
+            reactive: true,
+        });
+        clearItem.connect('activate', () => this._clearHistory());
+        clearItem._icon.style_class = 'system-status-icon';
+        clearItem._icon.icon_size = 14;
+
+        this._indicator.menu.addMenuItem(clearItem);
         this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._indicator.menu.connect('open-state-changed', (_, isOpen) => {
@@ -57,7 +53,6 @@ export default class NetWatchExtension extends Extension {
 
         this._poll();
         this._seedRecent();
-        this._seedMock();
         this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
             if (!this._enabled) return GLib.SOURCE_REMOVE;
             this._poll();
@@ -66,7 +61,7 @@ export default class NetWatchExtension extends Extension {
     }
 
     _seedRecent() {
-        if (!this._enabled || this._seen.size === 0 || this._mockEnabled()) return;
+        if (!this._enabled || this._seen.size === 0) return;
 
         try {
             const [ok, stdout] = GLib.spawn_command_line_sync('ss -tunap --no-header');
@@ -87,20 +82,6 @@ export default class NetWatchExtension extends Extension {
         } catch (e) {}
     }
 
-    _mockEnabled() {
-        try {
-            const marker = GLib.build_filenamev([GLib.get_user_cache_dir(), 'gnome-tails', 'mock']);
-            return GLib.file_test(marker, GLib.FileTest.EXISTS);
-        } catch (e) { return false; }
-    }
-
-    _seedMock() {
-        if (!this._enabled || !this._mockEnabled()) return;
-        for (const conn of MOCK_CONNS) {
-            this._recent.push(conn);
-        }
-        if (this._recent.length > MAX_RECENT) this._recent.length = MAX_RECENT;
-    }
 
     _loadSeen() {
         try {
@@ -120,7 +101,7 @@ export default class NetWatchExtension extends Extension {
     }
 
     _poll() {
-        if (!this._enabled || this._mockEnabled()) return;
+        if (!this._enabled) return;
         this._runCommand(['ss', '-tunap', '--no-header'], (stdout) => {
             if (!this._enabled) return;
             if (!stdout) return;
@@ -211,7 +192,12 @@ export default class NetWatchExtension extends Extension {
     }
 
     _connLabel(conn) {
-        return `${conn.time}  ${conn.process}  ${conn.outbound ? '→' : '←'}  ${conn.peer}`;
+        const arrow = conn.outbound ? '→' : '←';
+        const foreground = conn.outbound ? '#8ab78a' : '#b78a8a'; // outbound soft green, inbound soft red
+        return {
+            text: `${conn.time}  ${conn.process}  ${arrow}  ${conn.peer}`,
+            markup: `${conn.time}  ${conn.process}  <span foreground="${foreground}">${arrow}</span>  ${conn.peer}`
+        };
     }
 
     _buildRecent() {
@@ -219,6 +205,13 @@ export default class NetWatchExtension extends Extension {
 
         this._recentItems.forEach(i => i.destroy());
         this._recentItems = [];
+
+        const header = new PopupMenu.PopupMenuItem(
+            _(`Connections: ${this._seen.size}`),
+            { reactive: false }
+        );
+        this._indicator.menu.addMenuItem(header);
+        this._recentItems.push(header);
 
         if (this._recent.length === 0) {
             const item = new PopupMenu.PopupMenuItem(_('No recent connections'), { reactive: false });
@@ -229,11 +222,18 @@ export default class NetWatchExtension extends Extension {
 
         for (const conn of this._recent) {
             const icon = this._getAppIcon(conn.process);
+            const label = this._connLabel(conn);
+
             const item = new PopupMenu.PopupImageMenuItem(
-                this._connLabel(conn),
+                label.text,
                 icon,
                 { reactive: true }
             );
+            try {
+                item.label.clutter_text.set_markup(label.markup);
+            } catch (e) {
+                item.label.text = label.text;
+            }
             item._icon.style_class = 'system-status-icon';
             item._icon.icon_size = 14;
 
